@@ -1,0 +1,23 @@
+# Правила оповещений: 1 критический сбой (ALERT) + 1 предупреждение ИБ (WARNING).
+groups:
+  - name: bvs-chat-alerts
+    rules:
+      # ALERT: сбой любого критического компонента системы
+      - alert: ServiceDown
+        expr: up{job=~"chat-api|worker|postgres|redis|haproxy|nginx-waf|rabbitmq"} == 0
+        for: 10s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Сбой компонента {{ $labels.job }} ({{ $labels.instance }})"
+          description: "Компонент перестал отвечать на сбор метрик более 10 секунд."
+
+      # WARNING: нештатная ситуация ИБ — серия отказов аутентификации / RBAC
+      - alert: SecurityAuthFailures
+        expr: sum(increase(chat_auth_failures_total[5m])) >= 3
+        for: 5s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Нештатная ситуация ИБ: частые отказы аутентификации/RBAC"
+          description: "За последние 5 минут зафиксировано {{ $value }} отказов входа или попыток доступа без прав."

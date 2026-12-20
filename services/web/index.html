@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BVS Chat</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>BVS Chat</h1>
+      <div class="meta">Модель: <span id="model">—</span> · Реплика: <span id="replica">—</span></div>
+    </div>
+    <div id="user-box" class="user-box" hidden>
+      <span id="user-info"></span>
+      <button id="btn-logout" type="button" class="secondary">Выйти</button>
+    </div>
+  </header>
+
+  <p id="error" class="error" hidden></p>
+
+  <!-- Форма входа -->
+  <section id="login-card" class="card">
+    <h2>Вход в систему (RBAC)</h2>
+    <form id="login-form" class="row">
+      <input id="login-user" placeholder="Логин (например, admin)" required autocomplete="username">
+      <input id="login-pass" type="password" placeholder="Пароль" required autocomplete="current-password">
+      <button type="submit">Войти</button>
+    </form>
+  </section>
+
+  <!-- Основной чат -->
+  <section id="chat-section" hidden>
+    <div class="card">
+      <div class="section-head">
+        <h2>Сообщения</h2>
+        <button id="btn-refresh" type="button" class="secondary">Обновить</button>
+      </div>
+      <div id="messages"></div>
+      <p id="thinking" class="muted" hidden>Ассистент готовит ответ…</p>
+
+      <form id="msg-form">
+        <textarea id="msg-input" rows="2" placeholder="Напишите сообщение…"></textarea>
+        <button id="btn-send" type="submit">Отправить</button>
+      </form>
+    </div>
+
+    <!-- Панель RBAC (только для admin) -->
+    <div id="admin-card" class="card" hidden>
+      <h2>Управление пользователями и ролями (RBAC)</h2>
+      <form id="create-user-form" class="row">
+        <input id="new-user" placeholder="Новый логин (a-z0-9_)" required>
+        <input id="new-pass" type="password" placeholder="Пароль (от 3 симв.)" required>
+        <select id="new-role">
+          <option value="user">user (чтение + запись)</option>
+          <option value="reader">reader (только чтение)</option>
+          <option value="admin">admin (все права)</option>
+        </select>
+        <button type="submit">Создать</button>
+      </form>
+      <div id="users-list"></div>
+    </div>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>

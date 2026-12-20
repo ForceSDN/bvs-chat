@@ -1,0 +1,51 @@
+# Конфигурация Prometheus: сбор встроенных метрик всех систем + метрик приложения (Этап 9).
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Встроенные метрики ОС/контейнерного хоста (Linux)
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+
+  # СУБД PostgreSQL
+  - job_name: postgres
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
+
+  # Кеш Redis
+  - job_name: redis
+    static_configs:
+      - targets: ["redis-exporter:9121"]
+
+  # Балансировщик HAProxy
+  - job_name: haproxy
+    static_configs:
+      - targets: ["haproxy:8404"]
+
+  # WAF / Nginx
+  - job_name: nginx-waf
+    static_configs:
+      - targets: ["nginx-exporter:9113"]
+
+  # Брокер сообщений RabbitMQ (встроенный плагин rabbitmq_prometheus)
+  - job_name: rabbitmq
+    static_configs:
+      - targets: ["rabbitmq-1:15692"]
+
+  # Собственные метрики нашего приложения (3 реплики chat-api + worker)
+  - job_name: chat-api
+    static_configs:
+      - targets: ["chat-api-1:8000", "chat-api-2:8000", "chat-api-3:8000"]
+
+  - job_name: worker
+    static_configs:
+      - targets: ["worker:9100"]

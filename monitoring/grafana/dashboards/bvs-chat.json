@@ -1,0 +1,107 @@
+{
+  "title": "BVS Chat — Мониторинг системы",
+  "uid": "bvs-chat-main",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Доступность сервисов (up)",
+      "gridPos": { "h": 5, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [{ "expr": "up", "legendFormat": "{{job}} ({{instance}})" }],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }
+          ]
+        }
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "orientation": "horizontal", "colorMode": "background" }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "События приложения и ИБ",
+      "gridPos": { "h": 5, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        { "expr": "sum(chat_messages_created_total) or vector(0)", "legendFormat": "Сообщений создано" },
+        { "expr": "sum(chat_worker_jobs_total) or vector(0)", "legendFormat": "Заданий worker" },
+        { "expr": "sum(chat_auth_failures_total) or vector(0)", "legendFormat": "Отказов RBAC/Auth" }
+      ],
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value" }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "HTTP-запросы по репликам chat-api (req/s)",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [{ "expr": "sum by (instance) (rate(chat_http_requests_total[1m]))", "legendFormat": "{{instance}}" }]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Время ответа chat-api p95 (сек)",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum by (le, route) (rate(chat_http_request_seconds_bucket[1m])))", "legendFormat": "{{route}}" }]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "PostgreSQL: активные подключения",
+      "gridPos": { "h": 6, "w": 8, "x": 0, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [{ "expr": "pg_stat_database_numbackends{datname=\"chat\"}", "legendFormat": "chat connections" }]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Redis: память (МБ) и команды/с",
+      "gridPos": { "h": 6, "w": 8, "x": 8, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        { "expr": "redis_memory_used_bytes / 1024 / 1024", "legendFormat": "Memory MB" },
+        { "expr": "rate(redis_commands_processed_total[1m])", "legendFormat": "Commands/s" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "HAProxy & WAF (Nginx): соединения",
+      "gridPos": { "h": 6, "w": 8, "x": 16, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        { "expr": "sum(haproxy_backend_http_responses_total)", "legendFormat": "HAProxy responses" },
+        { "expr": "nginx_connections_active", "legendFormat": "WAF active conn" }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Хост Linux (node-exporter): загрузка CPU и RAM %",
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 18 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        { "expr": "100 - (avg(rate(node_cpu_seconds_total{mode=\"idle\"}[1m])) * 100)", "legendFormat": "CPU %" },
+        { "expr": "(1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100", "legendFormat": "RAM %" }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "RabbitMQ: сообщения в очередях",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 18 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        { "expr": "rabbitmq_queue_messages_published_total", "legendFormat": "Published" },
+        { "expr": "rabbitmq_queue_messages_delivered_total", "legendFormat": "Delivered" }
+      ]
+    }
+  ]
+}

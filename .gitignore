@@ -1,0 +1,14 @@
+.env
+.DS_Store
+__pycache__/
+*.pyc
+backups/
+tls/*.key
+tls/*.crt
+tls/*.csr
+tls/*.crl
+tls/*.cnf
+tls/index.txt*
+tls/serial*
+tls/crlnumber*
+tls/newcerts/

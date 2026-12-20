@@ -1,0 +1,370 @@
+# BVS Chat — единый docker-compose.yml для всех 10 этапов защиты.
+# Слои:
+#   1. Внешний периметр: waf (TLS + ACL + RateLimit + OWASP ModSecurity) -> haproxy (L7 балансировка)
+#   2. Приложение:       web (статика) + chat-api-1..3 (3 реплики FastAPI) + worker (очередь -> LLM)
+#   3. Данные и брокер:  postgres-primary + postgres-standby + redis + rabbitmq-1..3 (quorum)
+#   4. Техмониторинг:    prometheus + grafana + node/postgres/redis/nginx экспортёры
+#   5. Мониторинг ИБ:    elasticsearch + logstash + kibana + log-shipper (логи всех компонентов)
+#   6. Нагрузка:         k6 (профиль --profile loadtest)
+
+x-chat-api: &chat-api
+  build:
+    context: .
+    dockerfile: services/chat-api/Dockerfile
+  cap_add: [NET_ADMIN]
+  networks: [app, data, ops]
+  environment:
+    CHAT_MODEL: ${CHAT_MODEL:-openai/gpt-4o-mini}
+    ADMIN_PASSWORD: ${ADMIN_PASSWORD:-123}
+    DATABASE_URL: postgresql://chat:chatpass@postgres-primary:5432,postgres-standby:5432/chat?target_session_attrs=read-write&connect_timeout=2
+    REDIS_URL: redis://:redispass@redis:6379/0
+    RABBIT_USER: chat
+    RABBIT_PASSWORD: rabbitpass
+    RABBIT_HOSTS: rabbitmq-1,rabbitmq-2,rabbitmq-3
+  depends_on:
+    postgres-primary: { condition: service_healthy }
+    redis:            { condition: service_started }
+    rabbitmq-1:       { condition: service_healthy }
+
+services:
+  # ==================== 1. ВНЕШНИЙ ПЕРИМЕТР (TLS, ACL, WAF, LB) ====================
+  waf:
+    image: owasp/modsecurity-crs:nginx-alpine
+    networks:
+      dmz:
+        ipv4_address: 10.10.0.10
+      ops: {}
+    ports:
+      - "8080:8080"
+      - "8443:8443"
+    environment:
+      MODSEC_RULE_ENGINE: "On"
+      MODSEC_AUDIT_ENGINE: "RelevantOnly"
+      MODSEC_AUDIT_LOG: "/dev/stdout"
+      MODSEC_AUDIT_LOG_FORMAT: "JSON"
+      NGINX_ALWAYS_TLS_REDIRECT: "off"
+      ALLOWED_METHODS: "GET HEAD POST PUT PATCH DELETE OPTIONS"
+    volumes:
+      - ./edge/waf/default.conf.template:/etc/nginx/templates/conf.d/default.conf.template:ro
+      - ./edge/waf/setup.conf.template:/etc/nginx/templates/modsecurity.d/setup.conf.template:ro
+      - ./edge/waf/modsec-rules.conf:/etc/modsecurity.d/bvs-rules.conf:ro
+      - ./edge/waf/acl:/etc/nginx/acl:ro
+      - ./tls:/etc/nginx/tls:ro
+    depends_on:
+      - haproxy
+
+  haproxy:
+    image: haproxy:3.0-alpine
+    networks:
+      dmz:
+        ipv4_address: 10.10.0.11
+      app: {}
+      ops: {}
+    ports:
+      - "127.0.0.1:8404:8404"
+    volumes:
+      - ./edge/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      - web
+      - chat-api-1
+      - chat-api-2
+      - chat-api-3
+
+  # ==================== 2. МИКРОСЕРВИСЫ ПРИЛОЖЕНИЯ ====================
+  web:
+    build:
+      context: .
+      dockerfile: services/web/Dockerfile
+    cap_add: [NET_ADMIN]
+    networks: [app]
+
+  chat-api-1:
+    <<: *chat-api
+    environment:
+      INSTANCE: chat-api-1
+      CHAT_MODEL: ${CHAT_MODEL:-openai/gpt-4o-mini}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-123}
+      DATABASE_URL: postgresql://chat:chatpass@postgres-primary:5432,postgres-standby:5432/chat?target_session_attrs=read-write&connect_timeout=2
+      REDIS_URL: redis://:redispass@redis:6379/0
+      RABBIT_USER: chat
+      RABBIT_PASSWORD: rabbitpass
+      RABBIT_HOSTS: rabbitmq-1,rabbitmq-2,rabbitmq-3
+
+  chat-api-2:
+    <<: *chat-api
+    environment:
+      INSTANCE: chat-api-2
+      CHAT_MODEL: ${CHAT_MODEL:-openai/gpt-4o-mini}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-123}
+      DATABASE_URL: postgresql://chat:chatpass@postgres-primary:5432,postgres-standby:5432/chat?target_session_attrs=read-write&connect_timeout=2
+      REDIS_URL: redis://:redispass@redis:6379/0
+      RABBIT_USER: chat
+      RABBIT_PASSWORD: rabbitpass
+      RABBIT_HOSTS: rabbitmq-1,rabbitmq-2,rabbitmq-3
+
+  chat-api-3:
+    <<: *chat-api
+    environment:
+      INSTANCE: chat-api-3
+      CHAT_MODEL: ${CHAT_MODEL:-openai/gpt-4o-mini}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-123}
+      DATABASE_URL: postgresql://chat:chatpass@postgres-primary:5432,postgres-standby:5432/chat?target_session_attrs=read-write&connect_timeout=2
+      REDIS_URL: redis://:redispass@redis:6379/0
+      RABBIT_USER: chat
+      RABBIT_PASSWORD: rabbitpass
+      RABBIT_HOSTS: rabbitmq-1,rabbitmq-2,rabbitmq-3
+
+  worker:
+    build:
+      context: .
+      dockerfile: services/worker/Dockerfile
+    cap_add: [NET_ADMIN]
+    networks: [data, egress, ops]
+    environment:
+      CHAT_MODEL: ${CHAT_MODEL:-openai/gpt-4o-mini}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      DATABASE_URL: postgresql://chat:chatpass@postgres-primary:5432,postgres-standby:5432/chat?target_session_attrs=read-write&connect_timeout=2
+      REDIS_URL: redis://:redispass@redis:6379/0
+      RABBIT_USER: chat
+      RABBIT_PASSWORD: rabbitpass
+      RABBIT_HOSTS: rabbitmq-1,rabbitmq-2,rabbitmq-3
+    depends_on:
+      postgres-primary: { condition: service_healthy }
+      redis:            { condition: service_started }
+      rabbitmq-1:       { condition: service_healthy }
+
+  # ==================== 3. БД (HA), КЕШ, БРОКЕР (КЛАСТЕР) ====================
+  postgres-primary:
+    image: postgres:16
+    networks: [data, ops]
+    environment:
+      POSTGRES_USER: chat
+      POSTGRES_PASSWORD: chatpass
+      POSTGRES_DB: chat
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./db/replication.sh:/docker-entrypoint-initdb.d/02-replication.sh:ro
+      - pg-primary:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "chat", "-d", "chat"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  postgres-standby:
+    image: postgres:16
+    networks: [data]
+    entrypoint: ["/standby.sh"]
+    environment:
+      POSTGRES_USER: chat
+      POSTGRES_PASSWORD: chatpass
+      POSTGRES_DB: chat
+    volumes:
+      - ./db/standby.sh:/standby.sh:ro
+      - pg-standby:/var/lib/postgresql/data
+    depends_on:
+      postgres-primary: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "chat", "-d", "chat"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  redis:
+    image: redis:7-alpine
+    networks: [data, ops]
+    command: ["redis-server", "--requirepass", "redispass", "--appendonly", "yes"]
+
+  rabbitmq-1:
+    image: rabbitmq:3.13-management
+    hostname: rabbitmq-1
+    networks: [data, ops]
+    ports:
+      - "127.0.0.1:15672:15672"
+    environment:
+      RABBITMQ_ERLANG_COOKIE: bvschatcookie
+      RABBITMQ_DEFAULT_USER: chat
+      RABBITMQ_DEFAULT_PASS: rabbitpass
+      RABBITMQ_NODENAME: rabbit@rabbitmq-1
+    entrypoint: ["/bin/bash", "/start.sh"]
+    volumes:
+      - ./broker/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./broker/start.sh:/start.sh:ro
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 15s
+
+  rabbitmq-2:
+    image: rabbitmq:3.13-management
+    hostname: rabbitmq-2
+    networks: [data]
+    environment:
+      RABBITMQ_ERLANG_COOKIE: bvschatcookie
+      RABBITMQ_NODENAME: rabbit@rabbitmq-2
+    entrypoint: ["/bin/bash", "/start.sh"]
+    volumes:
+      - ./broker/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./broker/start.sh:/start.sh:ro
+    depends_on:
+      rabbitmq-1: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+
+  rabbitmq-3:
+    image: rabbitmq:3.13-management
+    hostname: rabbitmq-3
+    networks: [data]
+    environment:
+      RABBITMQ_ERLANG_COOKIE: bvschatcookie
+      RABBITMQ_NODENAME: rabbit@rabbitmq-3
+    entrypoint: ["/bin/bash", "/start.sh"]
+    volumes:
+      - ./broker/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./broker/start.sh:/start.sh:ro
+    depends_on:
+      rabbitmq-1: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+
+  # ==================== 4. ТЕХНИЧЕСКИЙ МОНИТОРИНГ (PROMETHEUS + GRAFANA) ====================
+  node-exporter:
+    image: prom/node-exporter:latest
+    networks: [ops]
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:latest
+    networks: [ops]
+    environment:
+      DATA_SOURCE_NAME: postgresql://chat:chatpass@postgres-primary:5432/chat?sslmode=disable
+    depends_on:
+      postgres-primary: { condition: service_healthy }
+
+  redis-exporter:
+    image: oliver006/redis_exporter:latest
+    networks: [ops]
+    environment:
+      REDIS_ADDR: redis://redis:6379
+      REDIS_PASSWORD: redispass
+    depends_on:
+      - redis
+
+  nginx-exporter:
+    image: nginx/nginx-prometheus-exporter:latest
+    networks: [ops]
+    command: ["--nginx.scrape-uri=http://waf:8081/stub_status"]
+    depends_on:
+      - waf
+
+  prometheus:
+    image: prom/prometheus:latest
+    networks: [ops]
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9099}:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+
+  grafana:
+    image: grafana/grafana:latest
+    networks: [ops]
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-123}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/bvs-chat.json
+    volumes:
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+    depends_on:
+      - prometheus
+
+  # ==================== 5. МОНИТОРИНГ ИБ (ELK + СБОР ЛОГОВ ВСЕХ КОМПОНЕНТОВ) ====================
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    networks: [ops]
+    ports:
+      - "127.0.0.1:${ES_PORT:-9209}:9200"
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.15.3
+    networks: [ops]
+    environment:
+      LS_JAVA_OPTS: "-Xms256m -Xmx256m"
+      XPACK_MONITORING_ENABLED: "false"
+    volumes:
+      - ./monitoring/logstash/logstash.conf:/usr/share/logstash/pipeline/logstash.conf:ro
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.15.3
+    networks: [ops]
+    ports:
+      - "127.0.0.1:5601:5601"
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      NODE_OPTIONS: "--max-old-space-size=512"
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+
+  log-shipper:
+    image: python:3.12-slim
+    networks: [ops]
+    command: ["python", "-u", "/shipper.py"]
+    environment:
+      COMPOSE_PROJECT: bvs-chat
+      LOGSTASH_HOST: logstash
+      LOGSTASH_PORT: "5000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./monitoring/log-shipper/shipper.py:/shipper.py:ro
+    depends_on:
+      - logstash
+
+  # ==================== 6. НАГРУЗОЧНОЕ ТЕСТИРОВАНИЕ (ЗАПУСК ПО ТРЕБОВАНИЮ) ====================
+  k6:
+    image: grafana/k6:latest
+    profiles: [loadtest]
+    networks: [app]
+    command: ["run", "/load.js"]
+    volumes:
+      - ./loadtest/load.js:/load.js:ro
+
+networks:
+  dmz:
+    ipam:
+      config:
+        - subnet: 10.10.0.0/24
+  app:
+    internal: true
+  data:
+    internal: true
+  egress: {}
+  ops: {}
+
+volumes:
+  pg-primary:
+  pg-standby:

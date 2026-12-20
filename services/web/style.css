@@ -1,0 +1,78 @@
+* { box-sizing: border-box; }
+body {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 1.2rem;
+  font-family: system-ui, -apple-system, sans-serif;
+  background: #f4f6fa;
+  color: #16243d;
+}
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+h1 { margin: 0; font-size: 1.5rem; color: #102d69; }
+h2 { margin: 0 0 0.8rem; font-size: 1.1rem; color: #102d69; }
+.meta, .muted { font-size: 0.85rem; color: #5b6b82; }
+.card {
+  background: #fff;
+  border: 1px solid #dce3ee;
+  border-radius: 10px;
+  padding: 1rem 1.2rem;
+  margin-bottom: 1rem;
+}
+.section-head, .user-box, .user-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+}
+.row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+input, select, textarea {
+  font: inherit;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid #c7d2e2;
+  border-radius: 6px;
+}
+textarea { width: 100%; margin: 0.6rem 0; }
+button {
+  font: inherit;
+  background: #102d69;
+  color: #fff;
+  border: 0;
+  border-radius: 6px;
+  padding: 0.45rem 0.85rem;
+  cursor: pointer;
+}
+button.secondary { background: #5a6c8a; }
+button.danger { background: #b4342d; }
+button.small { font-size: 0.8rem; padding: 0.25rem 0.55rem; }
+.message {
+  border-left: 3px solid #102d69;
+  background: #f8fafd;
+  padding: 0.6rem 0.8rem;
+  border-radius: 6px;
+  margin-bottom: 0.6rem;
+}
+.message.assistant { border-left-color: #1f6feb; background: #eef4ff; }
+.msg-head { font-size: 0.8rem; color: #5b6b82; margin-bottom: 0.25rem; }
+.text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.actions { display: flex; gap: 0.4rem; margin-top: 0.4rem; }
+.user-row { padding: 0.4rem 0; border-bottom: 1px solid #edf1f7; }
+.badge {
+  display: inline-block;
+  background: #e6eefc;
+  color: #102d69;
+  padding: 0.1rem 0.45rem;
+  border-radius: 99px;
+  font-size: 0.78rem;
+}
+.error {
+  background: #fdecec;
+  color: #9b1c1c;
+  border: 1px solid #f5c2c2;
+  padding: 0.6rem 0.8rem;
+  border-radius: 8px;
+}
